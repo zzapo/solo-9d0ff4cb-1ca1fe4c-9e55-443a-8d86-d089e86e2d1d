@@ -1,0 +1,9 @@
+**/build/
+proto/
+.git/
+**/__pycache__/
+*.pyc
+*.o
+*.a
+*.so
+.DS_Store

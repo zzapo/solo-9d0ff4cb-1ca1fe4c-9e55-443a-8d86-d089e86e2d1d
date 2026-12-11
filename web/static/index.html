@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>融冰试验定时器档位试算</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>融冰试验 · 定时器档位试算</h1>
+  <p class="subtitle">
+    一维半无限冰层（初温 0 ℃）· 分段定温加热板 · 断电后加热面绝热 ·
+    显式焓法求解，最终融深按能量当量定义
+  </p>
+</header>
+
+<main>
+  <section class="panel form-panel">
+    <h2>试验参数</h2>
+    <form id="calc-form">
+      <div class="grid">
+        <label>初始板温 T₁ (℃)
+          <input type="number" step="0.1" min="0.01" name="T1" value="40" required>
+        </label>
+        <label>降温时刻 t<sub>cool</sub> (s)
+          <input type="number" step="1" min="0" name="tCool" value="100" required>
+        </label>
+        <label>降温后板温 T₂ (℃)
+          <input type="number" step="0.1" min="0.01" name="T2" value="5" required>
+        </label>
+        <label>目标融深下限 (mm)
+          <input type="number" step="0.01" min="0" name="targetLo" value="4.05" required>
+        </label>
+        <label>目标融深上限 (mm)
+          <input type="number" step="0.01" min="0" name="targetHi" value="4.18" required>
+        </label>
+        <label>模拟结束时刻 (s)
+          <input type="number" step="10" min="30" name="endTime" value="300" required>
+        </label>
+        <label>粗档空间分辨率 (mm)
+          <input type="number" step="0.01" min="0.005" name="dxCoarse" value="0.10" required>
+        </label>
+        <label>细档空间分辨率 (mm)
+          <input type="number" step="0.01" min="0.002" name="dxFine" value="0.05" required>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="submit" id="run-btn">开始试算</button>
+        <span id="status" class="status" role="status"></span>
+      </div>
+    </form>
+    <div id="qualified-box" class="qualified-box hidden">
+      <h3>细档判定合格的断电时刻</h3>
+      <div id="qualified-chips" class="chips"></div>
+      <p id="qualified-note" class="note"></p>
+    </div>
+  </section>
+
+  <section class="results">
+    <div class="panel">
+      <h2>粗档分辨率 <span id="coarse-dx" class="badge"></span></h2>
+      <div class="table-wrap">
+        <table id="coarse-table">
+          <thead>
+            <tr><th>断电时刻 (s)</th><th>最终融深 (mm)</th><th>结束时界面 (mm)</th><th>判定</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="note">粗档仅作对照，不参与合格判定。</p>
+    </div>
+
+    <div class="panel fine">
+      <h2>细档分辨率 <span id="fine-dx" class="badge"></span>
+        <span class="tag">合格判定以此档为准</span>
+      </h2>
+      <div class="table-wrap">
+        <table id="fine-table">
+          <thead>
+            <tr><th>断电时刻 (s)</th><th>最终融深 (mm)</th><th>结束时界面 (mm)</th><th>判定</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="legend">
+        <span class="swatch ok"></span> 落入目标融深区间
+        <span class="swatch band"></span> 目标区间
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>融深随断电时刻变化（细档）</h2>
+    <canvas id="chart" width="920" height="300"></canvas>
+  </section>
+</main>
+
+<footer>
+  <p>
+    物性：水热扩散率 α=0.14 mm²/s，比热 c=4.2 J/(g·K)，冰熔化潜热 L=334 J/g。
+    定时器 30–300 s，每 30 s 一档。求解核心为 C++ 库 <code>libmelt</code>。
+  </p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+services:
+  melt-calc:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: melt-calc:latest
+    container_name: melt-calc
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+    restart: unless-stopped
+    # 细档求解为 CPU 密集型单进程任务，限制单核算力即可
+    cpus: 2.0
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "python3", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
