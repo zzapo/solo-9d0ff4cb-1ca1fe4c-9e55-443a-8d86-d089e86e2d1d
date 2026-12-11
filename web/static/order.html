@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>冰砖工单 · 双板夹持分步试融</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="order.css">
+</head>
+<body>
+<header>
+  <div class="topnav">
+    <div>
+      <h1>双板夹持冰砖 · 分步试融工单</h1>
+      <p class="subtitle">
+        初温 0℃ 纯冰 · 原物性（α=0.14 mm²/s，c=4.2 J/(g·K)，L=334 J/g）·
+        砖厚与粗/细两档网格 · 跨步余热与断电冰芯存留全程跟踪
+      </p>
+    </div>
+    <nav class="navlinks">
+      <a href="/index.html">单侧定时器页（旧）</a>
+      <a class="active" href="/order.html">冰砖工单（新）</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- 工单设置 -->
+  <section class="panel">
+    <h2>工单设置
+      <span class="badge" id="order-id-badge">未创建</span>
+      <span class="tag" id="order-status-tag">—</span>
+    </h2>
+    <form id="setup-form">
+      <div class="grid setup-grid">
+        <label>砖厚 H (mm)
+          <input type="number" step="0.1" min="0.1" max="200" name="thickness_mm" value="6" required>
+        </label>
+        <label>粗档网格 dx (mm)
+          <input type="number" step="0.01" min="0.005" max="5" name="dx_coarse_mm" value="0.05" required>
+        </label>
+        <label>细档网格 dx (mm)
+          <input type="number" step="0.001" min="0.002" max="5" name="dx_fine_mm" value="0.005" required>
+        </label>
+        <label>热扩散率 α (mm²/s)
+          <input type="number" step="0.01" min="0.01" name="alpha" value="0.14" required>
+        </label>
+        <label>比热 c (J/(g·K))
+          <input type="number" step="0.1" min="0.1" name="c" value="4.2" required>
+        </label>
+        <label>熔化潜热 L (J/g)
+          <input type="number" step="1" min="1" name="latent" value="334" required>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="submit" id="create-btn">新建工单</button>
+        <button type="button" id="resume-btn" class="secondary">恢复最近工单</button>
+        <span id="setup-status" class="status" role="status"></span>
+      </div>
+      <p class="note">工单保存在服务端数据目录，重启服务不丢失；新建工单不会影响已有工单。
+        验收默认工况即上方 6mm 砖 + 0.05/0.005mm 两档。</p>
+    </form>
+  </section>
+
+  <!-- 状态横幅 -->
+  <section id="banner-panel" class="panel banner-panel hidden">
+    <div id="order-banner" class="banner"></div>
+    <div class="rollback-bar">
+      <span class="rollback-label">回退：</span>
+      <div id="rollback-buttons" class="rollback-buttons"></div>
+    </div>
+  </section>
+
+  <!-- 步编辑 + 预演结果 -->
+  <section class="panel">
+    <h2>下一步设置 <span class="tag" id="next-step-tag">请先新建工单</span></h2>
+    <form id="step-form">
+      <div class="step-grid">
+        <fieldset class="plate-box" id="left-box">
+          <legend>左板</legend>
+          <label class="radio-line"><input type="radio" name="left_mode" value="temp" checked>
+            正温定温 <input type="number" class="plate-temp" name="left_T" step="0.1" min="0.01" max="2000" value="90"> ℃</label>
+          <label class="radio-line"><input type="radio" name="left_mode" value="adiabatic">
+            断电绝热（零热流）</label>
+        </fieldset>
+        <fieldset class="plate-box" id="right-box">
+          <legend>右板</legend>
+          <label class="radio-line"><input type="radio" name="right_mode" value="temp" checked>
+            正温定温 <input type="number" class="plate-temp" name="right_T" step="0.1" min="0.01" max="2000" value="60"> ℃</label>
+          <label class="radio-line"><input type="radio" name="right_mode" value="adiabatic">
+            断电绝热（零热流）</label>
+        </fieldset>
+        <label class="dur-box">本步时长 (s)
+          <input type="number" name="duration_s" step="1" min="0.001" max="100000" value="30" required>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="button" id="preview-btn" class="ghost">无副作用预演</button>
+        <button type="submit" id="advance-btn">推进本步</button>
+        <span id="step-status" class="status" role="status" aria-live="polite"></span>
+      </div>
+      <p class="note">预演只计算并展示，不改变工单现态；推进才写入历史与检查点。
+        细档判定为“已融穿”时工单封单、禁止继续推进；回退到任一未穿历史步即重新开放。
+        任何参数/拒收错误都不会修改当前现态。</p>
+    </form>
+
+    <div id="preview-box" class="preview-box hidden">
+      <h3>预演结果（未提交） <span id="preview-step-tag" class="tag"></span></h3>
+      <div id="preview-content"></div>
+    </div>
+  </section>
+
+  <!-- 历史步结果表 -->
+  <section class="panel">
+    <h2>分步记录与两档结果</h2>
+    <div class="table-wrap">
+      <table id="order-table">
+        <thead>
+          <tr>
+            <th rowspan="2">步</th>
+            <th rowspan="2">左板</th>
+            <th rowspan="2">右板</th>
+            <th rowspan="2">时长(s)</th>
+            <th colspan="2">累计时刻(s)</th>
+            <th colspan="2">步末冰芯厚(mm)</th>
+            <th colspan="2">终态冰芯厚(mm)</th>
+            <th colspan="2">终态均温(℃)</th>
+            <th rowspan="2">细档判定</th>
+            <th rowspan="2">累计融穿时刻(s)</th>
+          </tr>
+          <tr>
+            <th>粗 0.05</th><th>细 0.005</th>
+            <th>粗</th><th>细</th>
+            <th>粗</th><th>细</th>
+            <th>粗</th><th>细</th>
+          </tr>
+        </thead>
+        <tbody id="order-tbody">
+          <tr><td colspan="14" class="empty-row">尚无已推进步骤</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">
+      “终态”指本步结束后双侧断电、域内绝热平衡（总焓守恒）的状态：终态冰芯厚为能量当量值
+      H−Σh·dx/L；尚有冰芯时平衡均温为 0℃，全融后均温为剩余显热温度。
+      判定以细档为准：<span class="v badge-core">留芯</span>
+      <span class="v badge-will">余热将穿</span>
+      <span class="v badge-broken">已融穿</span>。
+    </p>
+  </section>
+</main>
+
+<footer>
+  <p>求解核心：C++17 显式焓法（FTCS + 虚节点双边界，r=0.45），库 <code>libmelt</code>；
+    原单侧页面与 <code>melt_cli</code> / C ABI <code>melt_run_sweep</code> 保持兼容。</p>
+</footer>
+
+<script src="order.js"></script>
+</body>
+</html>

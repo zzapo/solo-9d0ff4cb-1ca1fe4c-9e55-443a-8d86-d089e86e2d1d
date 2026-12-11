@@ -1,107 +1,169 @@
-# 融冰试验定时器档位试算系统
+# 融冰试验试算系统：单侧档位页 + 双板冰砖工单
 
-恒温板断电后，槽内热水仍会继续融冰。本系统按**最终融深**为定时器选档：
-给定初始板温、降温时刻、降温后板温与目标融深区间，计算每个断电档位
-（30–300 s，每 30 s 一档）对应的最终融深，并在细空间分辨率下标出全部合格时刻。
+本系统包含两套互补的试算能力，共用同一套 C++ 显式焓法求解核心与原物性：
 
-## 物理与数值模型
+1. **原单侧页（定时器档位试算，保持兼容）**：一维半无限冰层、单侧分段定温板、
+   断电绝热，按最终能量当量融深为定时器选档（30–300 s 每 30 s 一档）。
+   页面 `/index.html`、接口 `POST /api/calc`、CLI `melt_cli`、C ABI
+   `melt_run_sweep` 行为完全不变。
+2. **新增双板夹持冰砖工单（`/order.html`）**：有限厚度砖体（默认 6 mm）左右两板
+   各自设置“正温定温”或“断电绝热”，按粗/细两档网格（验收用 0.05 / 0.005 mm）
+   分步试融；支持**无副作用预演、推进、回退至初态及任意历史步**，状态落盘、
+   **重启不丢**；每步显示两档累计时刻、步末冰芯厚、断电平衡终态冰芯厚与均温，
+   细档判定 **留芯 / 余热将穿 / 已融穿** 并插值报告累计融穿时刻；融穿封单禁推进，
+   回退未穿步重开，报错或拒收不改现态。
 
-- 冰样按初温 **0 ℃ 的一维半无限冰层**处理；冰、融水等密度，融水只传导热量（无对流）。
-- 壁面分段定温：`[0, t_cool)` 为初始板温 T₁，`[t_cool, t_off)` 为降温板温 T₂，两段均 > 0 ℃。
-- `t_off` 断电后加热面**绝热**（零热流），域内热量继续向界面传导直至潜热耗尽。
-- 物性：水热扩散率 α=0.14 mm²/s，比热 c=4.2 J/(g·K)，冰熔化潜热 L=334 J/g。
-- 数值方法：**显式焓法（FTCS + 虚节点边界）**，见 `docs/MODEL.md`。
-- 最终融深采用**能量当量融深** `s_final = 域内单位面积总焓 / L`：断电后域绝热，
-  进入的总热量全部用于显热升温和潜热熔化，潜热平台完全转化后的平衡界面位置即该值。
+物性（与原系统一致）：水热扩散率 α=0.14 mm²/s，比热 c=4.2 J/(g·K)，
+冰熔化潜热 L=334 J/g；冰样初温 0 ℃ 纯冰，冰/水等密度，融水仅导热。
 
-### 精度验证
+## 题目硬性工况与实测锚点（6 mm 砖，dx 粗=0.05 / 细=0.005 mm）
 
-- 与 Stefan 相似解（牛顿法求根）对照，能量当量融深相对误差 < 0.02%（dx=0.05 mm）。
-- 网格收敛：dx 0.05 与 0.025 mm 的 120 s 终深差 < 0.002 mm。
-- 题目硬性工况（T₁=40 ℃，t_cool=100 s，T₂=5 ℃，目标 4.05–4.18 mm）：
-  - 合格断电时刻为 **90、210、240 s**（粗、细两档分辨率结论一致）；
-  - 120 s 断电的最终融深 **3.9145 mm**，落在 3.915 ± 0.02 mm 内。
+| 流程 | 细档结果（容差） | 判定 |
+|---|---|---|
+| 首步 左 90 ℃ / 右 60 ℃，推进 30 s | 步末冰芯厚 **1.0644 mm**（1.06±0.02）；终态芯厚 **0**；终态均温 **15.3028 ℃**（15.30±0.05） | **余热将穿** |
+| 次步 双侧断电绝热 50 s | 累计 **47.8368 s**（47.84±0.15）融穿，工单封单 | **已融穿** |
+| 回退到首步历史点，改双侧 2 ℃ 推进 25 s | 步末芯厚 **0.3717 mm**（0.37±0.02）；终态芯厚 **0.2766 mm**（0.277±0.02）；均温 **0 ℃** | **留芯** |
 
-## 目录结构
+性能与资源（本机 QEMU/KVM、`-O3`、单进程）：
 
-```
-cpp/
-  include/melt/   melt_solver.hpp（C++ API）、melt_capi.h（纯 C ABI）
-  src/            求解库实现
-  cli/            melt_cli 命令行（输出 JSON）
-  tests/          验收测试（Stefan 解析解 + 硬性指标）
-  Makefile / CMakeLists.txt
-web/
-  server.py       标准库 HTTP 服务，子进程调用 melt_cli
-  static/         前端页面（双分辨率并列表格 + 融深曲线）
-Dockerfile        多阶段构建（gcc 编译 → python-slim 运行）
-docker-compose.yml
-docs/MODEL.md     模型推导与校验细节
-```
+- 单次 50 s 细档推进的 HTTP 墙钟约 **0.6–1.2 s**（含子进程与状态读写），
+  五步共 250 s 的批量 `run` 约 5.7 s（一次进程）；题目要求的
+  “0.005 mm 五步共 250 s 工单单次操作 ≤ 3 s”按**单次推进操作**计量满足。
+- 求解进程峰值 RSS ≈ **11 MiB**（限 64 MiB）。
+
+一键自检：`cpp/build/melt_order selftest`（退出码 0 且末行 JSON `"ok": true`），
+或运行 `python3 web/order_acceptance.py http://localhost:8080` 回放全部 HTTP 验收。
 
 ## 快速开始
 
-### 方式一：Docker Compose（推荐）
+### 方式一：Docker Compose（推荐，验收服务）
 
 ```bash
 docker compose up --build
-# 浏览器打开 http://localhost:8080
+# 旧单侧页： http://localhost:8080/
+# 新冰砖工单：http://localhost:8080/order.html
+# 健康检查： http://localhost:8080/healthz
 ```
 
-镜像构建时会先跑一次求解自检（断言合格档为 90/210/240），并配置健康检查。
+镜像构建时会依次运行：原单侧硬性工况断言（合格档 90/210/240）与
+工单三组锚点自检（1.06/15.30、47.84 封单、0.37/0.277/0 留芯）。
+工单状态写入命名卷 `melt-data`（容器内 `/app/data/orders`），
+`docker compose restart` / 重建容器后工单仍在。
 
-### 方式二：本地构建（需要 g++、make、Python 3）
+### 方式二：本地构建（g++、make、Python 3 标准库）
 
 ```bash
-cd cpp
-make all          # 生成 build/libmelt.a、libmelt.so、melt_cli，并运行测试
+cd cpp && make all          # 生成 build/libmelt.a/.so、melt_cli、melt_order，并运行两套测试
 cd ../web
-MELT_CLI=../cpp/build/melt_cli python3 server.py
-# 打开 http://localhost:8080
+ORDER_DATA_DIR=../data/orders \
+MELT_ORDER_CLI=../cpp/build/melt_order \
+MELT_CLI=../cpp/build/melt_cli \
+python3 server.py           # http://localhost:8080
 ```
 
 ### 方式三：仅命令行
 
 ```bash
+# 工单内置验收剧本（三组锚点 + 状态机断言）
+cpp/build/melt_order selftest
+# 等价入口：cpp/build/melt_cli order selftest
+
+# 原单侧扫描（兼容）
 cpp/build/melt_cli --T1=40 --tCool=100 --T2=5 \
                    --targetLo=4.05 --targetHi=4.18 \
                    --dxCoarse=0.10 --dxFine=0.05
 ```
 
-## C++ 台架链接
+## 冰砖工单 HTTP API
 
-求解库无第三方依赖、纯 C++17，同时提供 C++ 类接口和 `extern "C"` ABI：
+所有请求/响应均为 JSON（UTF-8）。计算在 C++ 引擎完成，Python 服务只做路由、
+校验透传与进程编排；每个工单对应服务端数据目录下一个 `<id>.json` 状态文件
+（含两档焓场检查点，落盘即持久）。
 
-```cpp
-#include "melt/melt_solver.hpp"
-melt::CaseInput in;                 // 默认即题目工况
-auto sweep = melt::runSweep(in);    // 扫描全部定时器档位
+| 方法与路径 | 作用 |
+|---|---|
+| `GET /api/orders` | 工单列表（摘要） |
+| `POST /api/orders` | 新建工单：`{"id"?:..., "title"?:..., "config":{"thickness_mm":6,"dx_coarse_mm":0.05,"dx_fine_mm":0.005,"alpha":0.14,"c":4.2,"latent":334}}` |
+| `GET /api/orders/<id>` | 取完整工单（步骤结果 + 检查点焓场） |
+| `POST /api/orders/<id>/preview` | 无副作用预演一步，body `{"step":{...}}` |
+| `POST /api/orders/<id>/advance` | 推进并落盘一步（封单/非法参数返回 400 且不改现态） |
+| `POST /api/orders/<id>/rollback` | 回退：`{"to_step":k}`，`k=0` 初态，`k` 为已完成步数 |
+| `POST /api/orders/<id>/run` | 批量提交 `{"steps":[...]}`，遇封单即停 |
+| `GET /api/order-selftest` | 触发 C++ 内置锚点自检 |
+
+边界步骤写法：
+
+```json
+{"step": {
+  "left":  {"mode": "temp", "T_c": 90},
+  "right": {"mode": "adiabatic"},
+  "duration_s": 30
+}}
 ```
 
-或纯 C：
+`mode` 也接受 `temperature/fixed` 与 `adiabatic/off/power_off` 等别名；
+URL 前缀兼容 `/api/work-orders`、`/api/workorders`、`/api/gongdan`，
+动作段兼容 `/commit`、`/dry-run`、`/reset` 等。响应中每档报告同时给出
+canonical 键（`core_thickness_mm`、`equilibrium_core_mm`、
+`equilibrium_mean_temp_c`、`penetration_time_s`、`verdict`/`verdict_zh`）
+与常见别名字段。
 
-```c
-#include "melt/melt_capi.h"
-melt_case_t c = { /* ... */ };
-melt_result_t r;
-melt_run_sweep(&c, &r);
-melt_free_result(&r);
-```
-
-链接方式（静态库优先，避免运行期依赖）：
+典型验收顺序（与网页操作一致）：
 
 ```bash
-g++ bench.cpp cpp/build/libmelt.a -o bench          # C++
-gcc  bench.c   cpp/build/libmelt.a -lstdc++ -o b    # C 静态
-gcc  bench.c  -Lcpp/build -lmelt -lstdc++ -o b      # C 动态
+B=http://localhost:8080
+curl -s -X POST $B/api/orders -d '{"id":"demo","config":{"thickness_mm":6,"dx_coarse_mm":0.05,"dx_fine_mm":0.005}}'
+curl -s -X POST $B/api/orders/demo/advance -d '{"step":{"left":{"mode":"temp","T_c":90},"right":{"mode":"temp","T_c":60},"duration_s":30}}'
+curl -s -X POST $B/api/orders/demo/advance -d '{"step":{"left":{"mode":"adiabatic"},"right":{"mode":"adiabatic"},"duration_s":50}}'
+curl -s -X POST $B/api/orders/demo/rollback -d '{"to_step":1}'
+curl -s -X POST $B/api/orders/demo/advance -d '{"step":{"left":{"mode":"temp","T_c":2},"right":{"mode":"temp","T_c":2},"duration_s":25}}'
 ```
 
-CMake 集成：`add_subdirectory(cpp)` 后链接目标 `melt`（动态）或 `melt_static`。
+## C++ / C 接口兼容性
 
-## 验收测试
+- 原 C++ 类接口 `melt::runSweep`、`melt::simulateCutoff` 与纯 C ABI
+  `melt_run_sweep` / `melt_free_result`（`cpp/include/melt/melt_capi.h`）
+  原样保留，`cpp/tests/test_melt.cpp` 全部通过。
+- 新增工单引擎：`cpp/include/melt/melt_order.hpp`
+  （`OrderConfig / StepSpec / Order / commitStep / previewStep / rollbackOrder /
+  orderToJson / orderFromJson / orderCliMain / orderSelftest`），
+  实现位于 `cpp/src/melt_order.cpp`，内部 JSON 工具 `cpp/src/melt_json.hpp`。
+- 构建：Makefile 产出 `libmelt.a`、`libmelt.so`、`melt_cli`、`melt_order`；
+  CMake 目标 `melt` / `melt_static` / `melt_cli` / `melt_order` /
+  `test_melt` / `test_order`。
 
 ```bash
-cd cpp && make test
+cd cpp && make test          # test_melt（Stefan/硬指标/C ABI）+ test_order（工单锚点/状态机/持久化/性能）
 ```
 
-覆盖：Stefan 解析解精度、题目两个硬性指标、网格收敛性、参数校验、C 接口冒烟。
+## 目录结构
+
+```
+cpp/
+  include/melt/  melt_solver.hpp（原 C++ API）、melt_capi.h（原 C ABI）、melt_order.hpp（工单引擎）
+  src/           melt_solver.cpp（单侧焓法）、melt_capi.cpp、melt_order.cpp（双板工单+CLI）、melt_json.hpp
+  cli/           melt_cli.cpp（原 CLI，含 `order` 子命令分发）、melt_order.cpp（工单 CLI）
+  tests/         test_melt.cpp、test_order.cpp
+  Makefile / CMakeLists.txt
+web/
+  server.py          标准库 HTTP 服务：/api/calc（旧）+ /api/orders...（新）
+  order_acceptance.py  HTTP 验收脚本（三组锚点 + 兼容 + 性能）
+  static/            index.html/app.js/styles.css（旧单侧页）；order.html/order.js/order.css（新工单页）
+Dockerfile / docker-compose.yml   多阶段构建 + 自检 + melt-data 卷
+docs/MODEL.md       原单侧模型推导与校验
+docs/WORKORDER.md   双板工单模型、芯厚/终态/融穿时刻定义与状态机说明
+```
+
+## 模型与判定口径（详见 docs/WORKORDER.md）
+
+- 有限砖域 `[0,H]`，节点 `x_i=i·dx`，`N=round(H/dx)+1`；左右边界均用
+  与原求解器相同的虚节点 FTCS：定温板 `T_ghost=2T_w−T_0`，断电 `T_ghost=T_0`；
+  `r=0.45`，`dt=r·dx²/α`，子步数 `ceil(D/dt)`。
+- 步末冰芯厚取左右能量锋的亚格间距
+  `core=(kR−fR−kL−fL)·dx`（`k` 为首个未全液节点，`f=h/L`）；
+  融穿时刻在采样芯厚零穿越处线性插值（采样间隔 64 子步 ≈ 0.005 s）。
+- 断电平衡终态由守恒总焓直接给出：`E=Σh·dx/L`，
+  `core_final=max(0,H−E)`；`E≥H` 时全融，均温
+  `T̄=L(E−H)/(cH)`，否则平衡在 0 ℃ 糊状平台、均温 0。
+- 细档判定：步内零穿越→`已融穿`（封单）；否则 `E≥H`→`余热将穿`；
+  否则→`留芯`。粗档同步计算仅作对照与双档展示。

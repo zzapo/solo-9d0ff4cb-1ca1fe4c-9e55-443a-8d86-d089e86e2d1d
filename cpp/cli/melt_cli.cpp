@@ -4,6 +4,7 @@
 //   melt_cli --T1=40 --tCool=100 --T2=5 --targetLo=4.05 --targetHi=4.18
 //            --dxCoarse=0.10 --dxFine=0.05
 #include "melt/melt_solver.hpp"
+#include "melt/melt_order.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -72,6 +73,10 @@ void printSweep(const melt::SweepResult& sw, const char* label, int indent) {
 } // namespace
 
 int main(int argc, char** argv) {
+    // 冰砖工单子命令：melt_cli order <order-cli 参数...>（与 melt_order 同一入口）
+    if (argc >= 2 && std::string(argv[1]) == "order")
+        return melt::orderCliMain(argc - 1, argv + 1);
+
     std::map<std::string, std::string> args;
     for (int i = 1; i < argc; ++i) {
         std::string tok = argv[i];

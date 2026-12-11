@@ -9,8 +9,13 @@ services:
       - "8080:8080"
     environment:
       PORT: "8080"
+      MELT_CLI: /app/cpp/build/melt_cli
+      MELT_ORDER_CLI: /app/cpp/build/melt_order
+      ORDER_DATA_DIR: /app/data/orders
+    volumes:
+      - melt-data:/app/data
     restart: unless-stopped
-    # 细档求解为 CPU 密集型单进程任务，限制单核算力即可
+    # 细档求解为 CPU 密集型单进程任务，限制双核与内存即可
     cpus: 2.0
     mem_limit: 512m
     healthcheck:
@@ -19,3 +24,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+volumes:
+  melt-data:

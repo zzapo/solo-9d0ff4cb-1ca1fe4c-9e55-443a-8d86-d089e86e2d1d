@@ -8,6 +8,10 @@ cpp/build/
 __pycache__/
 *.pyc
 
+# 工单运行时状态（服务端持久化目录）
+data/
+web/data/
+
 # 编辑器/系统
 .DS_Store
 *.swp

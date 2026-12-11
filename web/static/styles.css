@@ -25,6 +25,13 @@ header {
   color: #fff;
   padding: 26px 32px 22px;
 }
+.header-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
+.header-nav a {
+  color: #fff; text-decoration: none; font-size: 14px; font-weight: 700;
+  background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.5);
+  border-radius: 999px; padding: 9px 18px; white-space: nowrap;
+}
+.header-nav a:hover { background: rgba(255,255,255,0.28); }
 header h1 { margin: 0 0 6px; font-size: 26px; }
 .subtitle { margin: 0; opacity: 0.9; font-size: 14px; }
 main { max-width: 1180px; margin: 24px auto; padding: 0 20px; }
